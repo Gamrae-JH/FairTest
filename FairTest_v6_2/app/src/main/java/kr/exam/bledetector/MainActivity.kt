@@ -326,7 +326,7 @@ private fun PatrolScreen() {
     // 순찰 모드 표시 순서는 스캔 결과와 독립적으로 관리합니다.
     // RSSI와 분류는 계속 갱신하되, 고정 중에는 기존 항목 위치를 유지합니다.
     val orderKeeper = remember { PatrolListOrder() }
-    var orderLocked by remember { mutableStateOf(true) }
+    var orderLocked by remember { mutableStateOf(false) }
     var orderRefresh by remember { mutableIntStateOf(0) }
     var showAllPatrolDevices by remember { mutableStateOf(false) }
     val patrolScrollState = rememberScrollState()
@@ -341,12 +341,8 @@ private fun PatrolScreen() {
         view.keepScreenOn = state.running
         onDispose { view.keepScreenOn = false }
     }
-    // 스크롤 중 목록 순서가 움직이지 않도록, 고정을 해제한 상태에서도 스크롤하면 자동 고정.
-    LaunchedEffect(state.running, patrolScrollState.isScrollInProgress) {
-        if (state.running && patrolScrollState.isScrollInProgress && !orderLocked) {
-            orderLocked = true
-        }
-    }
+    // 스크롤·기기 터치는 정렬 상태를 바꾸지 않습니다.
+    // '순서 고정' 버튼을 직접 눌렀을 때만 고정 모드로 전환합니다.
 
     // 가까워질수록 빨라지는 진동·비프 (금속탐지기처럼)
     LaunchedEffect(state.running, feedback) {
@@ -380,7 +376,7 @@ private fun PatrolScreen() {
         if (patrol.missingPermissions().isNotEmpty()) { launcher.launch(RfScanner.requiredPermissions()); return }
         checkReady(ctx, patrol.readiness(config()))?.let { message = it; return }
         orderKeeper.clear()
-        orderLocked = true
+        orderLocked = false
         showAllPatrolDevices = false
         patrol.start(scope, config())
     }
@@ -484,29 +480,29 @@ private fun PatrolScreen() {
                     Text("지금 보이는 신호 (${ordered.size}개)", color = Color.White, fontSize = 14.sp)
                     FilterChip(
                         selected = orderLocked,
+                        // 정렬 상태를 변경하는 유일한 사용자 동작입니다.
                         onClick = { orderLocked = !orderLocked },
-                        label = { Text(if (orderLocked) "순서 고정 중" else "실시간 정렬", fontSize = 12.sp) },
+                        label = { Text(if (orderLocked) "고정 해제" else "순서 고정", fontSize = 12.sp) },
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("RSSI는 계속 갱신 · 기존 항목 위치만 고정", color = Muted,
-                        fontSize = 11.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        orderKeeper.rerank(ranked.map { patrolRowKey(it) })
-                        orderRefresh++
-                    }) { Text("현재 신호순 재정렬", fontSize = 12.sp) }
+                    Text(if (orderLocked) "현재: 순서 고정 · RSSI 값만 실시간 갱신" else "현재: 실시간 정렬 · RSSI 강한 순서",
+                        color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    if (orderLocked) {
+                        TextButton(onClick = {
+                            orderKeeper.rerank(ranked.map { patrolRowKey(it) })
+                            orderRefresh++
+                        }) { Text("현재 신호순 재정렬", fontSize = 12.sp) }
+                    }
                 }
                 if (!orderLocked) {
-                    Text("실시간 정렬 중입니다. 목록을 스크롤하거나 항목을 누르면 자동으로 고정됩니다.",
+                    Text("스크롤하거나 상세 정보를 열어도 실시간 정렬이 유지됩니다. 고정하려면 [순서 고정]을 누르세요.",
                         color = Muted, fontSize = 11.sp)
                 }
                 shown.forEach { device ->
                     key(patrolRowKey(device)) {
-                        DeviceRow(device) {
-                            if (!orderLocked) orderLocked = true
-                            selectedDevice = it
-                        }
+                        DeviceRow(device) { selectedDevice = it }
                     }
                 }
                 if (ordered.size > 12) {
